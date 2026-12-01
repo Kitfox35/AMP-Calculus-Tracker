@@ -157,6 +157,27 @@
   .course-rule.live .course-rule-name { color: var(--accent); }
   .course-rule-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: auto; }
 
+  /* Course A heading is a button that collapses the whole course */
+  button.course-rule {
+    width: 100%; background: none; border: none; border-bottom: 1px solid var(--border);
+    color: inherit; font: inherit; text-align: left; cursor: pointer;
+    padding-left: 0; padding-right: 0; border-radius: 0;
+  }
+  button.course-rule:hover .course-rule-name,
+  button.course-rule:hover .course-rule-action { color: var(--text); }
+  button.course-rule:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+  .course-chev { color: var(--muted); font-size: 14px; transition: transform .22s; align-self: center; }
+  .course-rule-action {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
+    color: var(--muted); border: 1px solid var(--border); border-radius: 6px;
+    padding: 3px 8px; align-self: center; transition: color .15s;
+  }
+  .course-rule-action .when-hidden { display: none; }
+  body.hide-a .course-rule-action .when-open { display: none; }
+  body.hide-a .course-rule-action .when-hidden { display: inline; }
+  body.hide-a .course-rule[data-rule="A"] .course-chev { transform: rotate(-90deg); }
+  body.hide-a [data-course="A"] { display: none !important; }
+
   /* ── UNIT ───────────────────────────────────────────── */
   .unit-block { margin-bottom: 26px; }
   .unit-head { display: flex; align-items: center; gap: 10px; margin-bottom: 11px; flex-wrap: wrap; }
@@ -861,6 +882,47 @@ function itemLi(it, cls) {
   return li;
 }
 
+// ═══ COURSE HEADINGS ════════════════════════════════════════════════
+// Course A's heading doubles as a collapse toggle. Everything rendered for
+// Course A carries data-course="A" (an attribute, because the header
+// updaters rewrite className), and one body class hides all of it at once.
+// It's a per-device preference, so localStorage rather than Firestore.
+const HIDE_A_KEY = 'amp_calc_hide_a';
+
+function isAHidden() {
+  try { return localStorage.getItem(HIDE_A_KEY) === '1'; } catch { return false; }
+}
+
+function setAHidden(hidden) {
+  document.body.classList.toggle('hide-a', hidden);
+  document.querySelectorAll('.course-rule[data-rule="A"]')
+    .forEach(r => r.setAttribute('aria-expanded', String(!hidden)));
+  try { localStorage.setItem(HIDE_A_KEY, hidden ? '1' : '0'); } catch {}
+}
+
+function courseRule(course) {
+  const span = course === 'A' ? spanA : spanB;
+  const items = itemsOf(course);
+  const cDone = items.filter(f => isDone(f.key)).length;
+  const collapsible = course === 'A';
+
+  const rule = document.createElement(collapsible ? 'button' : 'div');
+  rule.className = 'course-rule' + (course === activeCourse() ? ' live' : '')
+                 + (collapsible ? ' collapsible' : '');
+  rule.dataset.rule = course;
+  if (collapsible) {
+    rule.type = 'button';
+    rule.setAttribute('aria-expanded', String(!isAHidden()));
+    rule.addEventListener('click', () => setAHidden(!document.body.classList.contains('hide-a')));
+  }
+  rule.innerHTML = `
+    ${collapsible ? '<span class="course-chev" aria-hidden="true">▾</span>' : ''}
+    <span class="course-rule-name">Course ${course}</span>
+    <span class="course-rule-meta">${fmt(span.from)} – ${fmt(span.to)} · ${cDone}/${items.length} done</span>
+    ${collapsible ? '<span class="course-rule-action"><span class="when-open">Hide</span><span class="when-hidden">Show</span></span>' : ''}`;
+  return rule;
+}
+
 // ═══ WEEK VIEW ══════════════════════════════════════════════════════
 // Calendar weeks (Mon–Sun) over the same schedule. A week is a container
 // only — the actual work is always shown broken out day by day inside it.
@@ -915,19 +977,13 @@ function renderWeekView() {
   weeks.forEach((week, wi) => {
     if (week.course !== lastCourse) {
       lastCourse = week.course;
-      const span = week.course === 'A' ? spanA : spanB;
-      const items = itemsOf(week.course);
-      const cDone = items.filter(f => isDone(f.key)).length;
-      const rule = document.createElement('div');
-      rule.className = 'course-rule' + (week.course === activeCourse() ? ' live' : '');
-      rule.innerHTML = `<span class="course-rule-name">Course ${week.course}</span>
-        <span class="course-rule-meta">${fmt(span.from)} – ${fmt(span.to)} · ${cDone}/${items.length} done</span>`;
-      host.appendChild(rule);
+      host.appendChild(courseRule(week.course));
     }
 
     const card = document.createElement('div');
     card.className = 'week-card';
     card.id = `wc-${wi}`;
+    card.dataset.course = week.course;
     card.innerHTML = `<div class="unit-bar"><span id="wb-${wi}" style="width:0%"></span></div>`;
 
     const head = document.createElement('div');
@@ -1057,18 +1113,12 @@ function renderUnitView() {
 
     if (u.course !== lastCourse) {
       lastCourse = u.course;
-      const span = u.course === 'A' ? spanA : spanB;
-      const items = itemsOf(u.course);
-      const cDone = items.filter(f => isDone(f.key)).length;
-      const rule = document.createElement('div');
-      rule.className = 'course-rule' + (u.course === activeCourse() ? ' live' : '');
-      rule.innerHTML = `<span class="course-rule-name">Course ${u.course}</span>
-        <span class="course-rule-meta">${fmt(span.from)} – ${fmt(span.to)} · ${cDone}/${items.length} done</span>`;
-      host.appendChild(rule);
+      host.appendChild(courseRule(u.course));
     }
 
     const block = document.createElement('div');
     block.className = 'unit-block';
+    block.dataset.course = u.course;
     block.innerHTML = `<div class="unit-head">
       <span class="unit-badge">${u.label}</span>
       <span class="unit-title">${u.title}</span>
@@ -1144,11 +1194,19 @@ function renderDayView() {
   host.innerHTML = '';
   const t = today0();
   let lastUnit = '';
+  let course = '';
 
   schedule.forEach((day, di) => {
     const d = new Date(day.date); d.setHours(0,0,0,0);
     const isToday = d.getTime() === t.getTime();
     const isPast = d < t;
+
+    // Empty days (a Sunday that is today) inherit the course before them.
+    if (day.items.length && day.items[0].course !== course) {
+      course = day.items[0].course;
+      lastUnit = '';
+      host.appendChild(courseRule(course));
+    }
 
     if (day.items.length) {
       const ul = day.items[0].unitLabel;
@@ -1156,6 +1214,7 @@ function renderDayView() {
         lastUnit = ul;
         const h = document.createElement('div');
         h.className = 'unit-head';
+        h.dataset.course = course;
         h.style.marginTop = '22px';
         h.innerHTML = `<span class="unit-badge">${ul}</span><span class="unit-title">${day.items[0].unitTitle}</span>`;
         host.appendChild(h);
@@ -1165,6 +1224,7 @@ function renderDayView() {
 
     const card = document.createElement('div');
     card.id = `dc-${di}`;
+    card.dataset.course = course;
     card.appendChild(dayHead(day, di, isToday, isPast));
 
     const body = document.createElement('div');
@@ -1296,6 +1356,7 @@ function paintSplit() {
   document.querySelector('.split-half.b').classList.toggle('live', active === 'B');
 }
 
+setAHidden(isAHidden());
 refreshAll();
 
 let savedView = 'week';
