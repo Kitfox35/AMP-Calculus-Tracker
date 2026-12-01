@@ -4,12 +4,15 @@ Progress tracker for doing **AMP Calculus I Course A and Course B in one semeste
 instead of two, by running Course A at double the normal pace.
 
 - **Semester:** Sep 8, 2026 → Jan 13, 2027
-- **Course A:** Sep 8 → Nov 2 — 48 school days, 61 syllabus items
-- **Course B:** Nov 3 → Jan 13 — 47 school days (awaiting syllabus)
-- **Pace:** 2 items per weekday (1 on Friday, Sunday off). Quizzes and tests get a day to themselves.
+- **Course A:** Sep 8 → Nov 2 — 61 syllabus items
+- **Course B:** Nov 30 → Jan 11 — 33 syllabus items, 2 school days of slack before Jan 13
+- **Pace:** 2 items per weekday (1 on Friday, Sunday off). Tests always get a day to
+  themselves. In Course A quizzes did too; in Course B a quiz opens the day and one
+  lesson may follow it, which is what lets all 33 items fit before Jan 13.
 
-The semester splits almost exactly in half at Nov 2, so each course gets its own
-half at double the normal pace.
+Progress keys are `<unitIndex>-<itemIndex>`. Course A is units 0–6 and Course B is
+units 7–12; Course A's positions must not move or saved checks will point at the
+wrong items.
 
 ## School calendar
 
@@ -33,9 +36,9 @@ Checkbox state is stored in Firebase Firestore (`trackers/amp_calc_a_state`), so
 follows you across phone, laptop, and tablet. `localStorage` mirrors it so the page still
 renders and records checks while offline.
 
-## Adding Course B
+## Editing the syllabus
 
-Append the Course B units to the `units` array in `index.html`. Each entry looks like:
+Course units live in the `unitsA` and `unitsB` arrays in `index.html`. Each entry looks like:
 
 ```js
 {

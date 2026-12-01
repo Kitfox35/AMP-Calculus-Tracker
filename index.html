@@ -68,6 +68,12 @@
   .sticky-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
   .sticky-title { font-family: var(--mono); font-size: 11px; letter-spacing: 1.4px; color: var(--muted); text-transform: uppercase; }
   .sticky-pct { font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--accent); margin-left: auto; }
+  .other-chip {
+    font-family: var(--mono); font-size: 9.5px; letter-spacing: .6px;
+    padding: 2px 7px; border-radius: 99px; border: 1px solid var(--border);
+    color: var(--muted); white-space: nowrap;
+  }
+  .other-chip.complete { color: var(--green); border-color: rgba(52,211,153,0.4); }
   .sticky-count { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 
   .bar-track { position: relative; background: var(--track); border-radius: 99px; height: 9px; overflow: visible; }
@@ -99,13 +105,13 @@
     flex: 1; background: var(--surface); border: 1px solid var(--border);
     border-radius: 11px; padding: 11px 10px; text-align: center;
   }
-  .split-half.a { border-color: rgba(79,209,197,0.45); }
-  .split-half.b { border-style: dashed; }
+  .split-half.live { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(79,209,197,0.18); }
+  .split-half:not(.live) { opacity: .72; }
   .split-label {
     font-family: var(--mono); font-size: 10px; letter-spacing: 1.3px;
     text-transform: uppercase; color: var(--muted);
   }
-  .split-half.a .split-label { color: var(--accent); }
+  .split-half.live .split-label { color: var(--accent); }
   .split-range { font-size: 13px; font-weight: 600; margin-top: 4px; }
   .split-days { font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-top: 3px; }
   .split-arrow { align-self: center; color: var(--muted); font-size: 15px; flex-shrink: 0; }
@@ -136,6 +142,20 @@
     padding: 9px 12px; border-radius: 8px; cursor: pointer; transition: all .18s;
   }
   .view-btn.active { background: var(--accent); color: #04121b; }
+
+  /* ── COURSE DIVIDER ─────────────────────────────────── */
+  .course-rule {
+    display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+    margin: 30px 0 14px; padding-bottom: 9px;
+    border-bottom: 1px solid var(--border);
+  }
+  .course-rule:first-child { margin-top: 4px; }
+  .course-rule-name {
+    font-size: 17px; font-weight: 700; letter-spacing: -0.3px; color: var(--muted);
+  }
+  .course-rule.live { border-bottom-color: var(--accent); }
+  .course-rule.live .course-rule-name { color: var(--accent); }
+  .course-rule-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: auto; }
 
   /* ── UNIT ───────────────────────────────────────────── */
   .unit-block { margin-bottom: 26px; }
@@ -314,8 +334,9 @@
   <div class="sticky-bar">
     <div class="sticky-inner">
       <div class="sticky-row">
-        <span class="sticky-title">Course A</span>
+        <span class="sticky-title" id="s-title">Course A</span>
         <span class="sticky-count" id="s-count">0 / 0</span>
+        <span class="other-chip" id="s-other"></span>
         <span class="sticky-pct" id="s-pct">0%</span>
       </div>
       <div class="bar-track">
@@ -329,7 +350,7 @@
   <div class="header">
     <div class="eyebrow">Double Pace · Fall 2026</div>
     <h1>AMP Calculus <em>I</em><br>Course A &amp; B in One Semester</h1>
-    <div class="sub">Sep 8 → Jan 13 &nbsp;·&nbsp; Course A target <b id="h-target">—</b></div>
+    <div class="sub">Sep 8 → Jan 13 &nbsp;·&nbsp; Course B target <b id="h-target">—</b></div>
 
     <div class="split">
       <div class="split-half a">
@@ -366,9 +387,8 @@
   <div class="panel finish">
     <div class="glyph">∫</div>
     <h2>Course A complete → Course B begins</h2>
-    <p>Finishing Course A by <b id="f-target">—</b> hands the second half of the semester to
-       Course B, through <b>Jan 13</b>.<br>
-       Drop the Course B syllabus into the <code>units</code> array to extend this tracker.</p>
+    <p>Course A finished <b id="f-target">—</b>. Course B runs <b id="f-brange">—</b>,
+       <b id="f-bcount">—</b> items at the same double pace.</p>
   </div>
 
   <div class="footer-row">
@@ -432,9 +452,11 @@ function saveState(s) {
     .catch(err => { console.error('Save failed:', err); setSync('err', 'offline — saved on this device'); });
 }
 
-// ═══ SYLLABUS — AMP CALCULUS I, COURSE A ════════════════════════════
+// ═══ SYLLABUS — AMP CALCULUS I ══════════════════════════════════════
 // type: 'lesson' | 'quiz' | 'test' | 'review'
-const units = [
+// Course A occupies indices 0-6 and Course B 7-12. Course A's positions
+// must not move — saved progress is keyed by "<unitIndex>-<itemIndex>".
+const unitsA = [
   {
     label: "PREP", title: "Before Unit 1",
     tip: "Get the calculator set up before Unit 1 starts — it costs you nothing now and saves you on every timed quiz later.",
@@ -540,9 +562,91 @@ const units = [
   },
 ];
 
+// ─── COURSE B — integration, volumes, differential equations ─────────
+const unitsB = [
+  {
+    label: "UNIT 1", title: "Antiderivatives & Estimating Integrals",
+    tip: "Antiderivatives are just the derivative rules run backwards — if a rule from Course A is shaky, fix it now rather than in Unit 2.",
+    items: [
+      { type: "lesson", name: "Antiderivatives (4.9)", work: "Pg. 348 #3, 7, 13, 14, 16, 17, 25, 28, 30, 32, 33, 35, 38, 39, 41, 42, 46, 47, 49, 59-65" },
+      { type: "quiz", name: "Quiz on 4.9", work: "" },
+      { type: "lesson", name: "f, f′, f″ graphs / comparisons", work: "Pg. 164 #43-46; Pg. 349 #51-55; handout #1-7" },
+      { type: "lesson", name: "Evaluating Integrals using Areas (5.2)", work: "Pg. 383 #33-41, 47-51, 53" },
+      { type: "quiz", name: "Quiz on f, f′, f″ and 5.2", work: "" },
+      { type: "lesson", name: "Estimating Integrals (5.1, 5.2 and 7.7)", work: "Pg. 370 #13, 15; Pg. 369 #1a using L4, R4, M4, T4; plus 4 extras — Estimating Integrals" },
+      { type: "test", name: "Test on 4.9, f f′ f″ comparisons, 5.2, Estimations (5.1/5.2/7.7)", work: "" },
+    ]
+  },
+  {
+    label: "UNIT 2", title: "The Fundamental Theorem of Calculus",
+    tip: "FTC Part 1 and Part 2 get quizzed separately — keep straight which one is the derivative of an integral and which one evaluates.",
+    items: [
+      { type: "lesson", name: "The Fundamental Thm of Calculus Part 1 (5.3)", work: "Pg. 394 #2-4, 67, 68; Pg. 394 #7-18, 60-62 (#61 use calculator to graph 2nd deriv.)" },
+      { type: "quiz", name: "Quiz on FTC Part 1 (5.3)", work: "" },
+      { type: "lesson", name: "Fundamental Thm of Calculus Part 2 (5.3)", work: "Pg. 394 #31, 32, 34, 39, 43, 44; Pg. 404 #21-43 odd, 26, 28, 32, 36" },
+      { type: "lesson", name: "The Net Change Theorem, Indefinite Integrals (5.4)", work: "Pg. 394 #63; Pg. 404 #5-17 odd (omit 13), 51, 53, 54, 56; with calculator: #44-46, 59-62, 64-66, 69" },
+      { type: "test", name: "Test on 5.3-5.4", work: "" },
+    ]
+  },
+  {
+    label: "UNIT 3", title: "Substitution & Harder Integrals",
+    tip: "Substitution is the one technique everything later depends on. The 5.5 set is huge on purpose — do it in sittings, not one go.",
+    items: [
+      { type: "lesson", name: "Integrals with Substitution (5.5)", work: "Pg. 413 #1-45 (omit 37), 53-60, 62; with calculator: #80-82" },
+      { type: "quiz", name: "Quiz on 5.5", work: "" },
+      { type: "lesson", name: "Long Division, Weird Subs, Completing the Square w/ Integration", work: "Handout" },
+      { type: "test", name: "Test on Definite and Indefinite Integrals (5.3-5.5) and handout", work: "" },
+    ]
+  },
+  {
+    label: "UNIT 4", title: "Area & Volumes of Revolution",
+    tip: "The densest unit in Course B — four quizzes and a test. Sketch the region and the representative slice every time before integrating.",
+    items: [
+      { type: "lesson", name: "Area (6.1) — by hand", work: "Pg. 427-428 solve completely: #1-12, 17, 19; set up only: #22-25" },
+      { type: "lesson", name: "Area (6.1) — with calculator", work: "Pg. 428-429 solve with calculator: #34, 36, 40, 43, 45, 46, 47, 50, 51, 53" },
+      { type: "lesson", name: "Cross Sections (6.2)", work: "Pg. 439 #43, 44, 55-59; finish notes #4-8" },
+      { type: "quiz", name: "Quiz on 6.1 and Cross Sections (6.2)", work: "" },
+      { type: "lesson", name: "Disk / Washer Methods (6.2)", work: "Pg. 438 #1, 3, 5-10; set up only: #12, 14-18, 19-30; calculator: #31, 32, 35" },
+      { type: "quiz", name: "Quiz on 6.2 Disk / Washer Methods", work: "" },
+      { type: "lesson", name: "Shell Method (6.3)", work: "Pg. 438 #3-7, 9-14 (solve odds, set up evens); set up #15-20; calculator #21, 24, 26" },
+      { type: "quiz", name: "Quiz on 6.3", work: "" },
+      { type: "lesson", name: "Average Value (6.5)", work: "Pg. 453 #1-7 odd and #4" },
+      { type: "test", name: "Test on 6.1-6.3, 6.5", work: "" },
+    ]
+  },
+  {
+    label: "UNIT 5", title: "Differential Equations",
+    tip: "Short unit and the last new material of the course — separable equations are mostly substitution practice in disguise.",
+    items: [
+      { type: "lesson", name: "Differential Equations (9.1)", work: "Pg. 584 #1-3a, 5, 6ac, 7, 10-13" },
+      { type: "lesson", name: "Direction Fields (9.2)", work: "Pg. 592 #1-8, 9-13 odd" },
+      { type: "quiz", name: "Quiz on 9.1, 9.2", work: "" },
+      { type: "lesson", name: "Separable Equations (9.3)", work: "Pg. 600 #1-6, 9-13, 16, 17" },
+      { type: "test", name: "Test on 9.1-9.3", work: "" },
+    ]
+  },
+  {
+    label: "UNIT 6", title: "Course Review & Exam",
+    tip: "Last stop. Run the integral practice worksheet cold and timed — mixed-up integrals are the whole point of the final.",
+    items: [
+      { type: "review", name: "Course Review", work: "Sudoku Puzzle and Integral Practice Worksheet are available" },
+      { type: "test", name: "AMP Calculus I Course B Review Exam", work: "" },
+    ]
+  },
+];
+
+const units = [
+  ...unitsA.map(u => ({ ...u, course: 'A' })),
+  ...unitsB.map(u => ({ ...u, course: 'B' })),
+];
+
 // ═══ SCHEDULE ═══════════════════════════════════════════════════════
 const SEM_START = new Date(2026, 8, 8);   // Sep 8 2026
 const SEM_END   = new Date(2027, 0, 13);  // Jan 13 2027 — end of the semester
+
+// Course A ran Sep 8 - Nov 2. Course B picks up here rather than at the
+// originally planned Nov 3, so the handoff reflects when B actually began.
+const COURSE_B_START = new Date(2026, 10, 30); // Nov 30 2026
 
 // No work is scheduled inside these ranges (inclusive). Course A finishes
 // well before winter break, so this only shapes the Course B half — adjust
@@ -573,24 +677,38 @@ function capacityFor(dow) {
 
 const flat = [];
 units.forEach((u, ui) => u.items.forEach((it, ii) => {
-  flat.push({ key: `${ui}-${ii}`, ui, ii, ...it, unitLabel: u.label, unitTitle: u.title });
+  flat.push({ key: `${ui}-${ii}`, ui, ii, ...it,
+              unitLabel: u.label, unitTitle: u.title, course: u.course });
 }));
+
+const itemsOf = c => flat.filter(f => f.course === c);
 
 function buildSchedule() {
   const days = [];
   let idx = 0;
   const d = new Date(SEM_START);
   while (d <= SEM_END && idx < flat.length) {
+    // The gap between the end of Course A and the start of Course B is
+    // dropped entirely rather than shown as weeks of empty buffer days.
+    if (flat[idx].course === 'B' && d < COURSE_B_START) { d.setDate(d.getDate() + 1); continue; }
     const dow = d.getDay();
     const brk = breakOn(d);
     const cap = brk ? 0 : capacityFor(dow);
     const items = [];
     while (items.length < cap && idx < flat.length) {
       const it = flat[idx];
-      const isAssessment = it.type === 'quiz' || it.type === 'test';
-      if (isAssessment) {
+      // Tests always get a day to themselves. In Course A so did quizzes;
+      // Course B has 27 school days for 33 items, so there a quiz opens the
+      // day and one lesson may follow it.
+      const alone = it.type === 'test' || (it.type === 'quiz' && it.course === 'A');
+      if (alone) {
         if (items.length === 0) { items.push(it); idx++; }
-        break; // an assessment never shares a day with other work
+        break;
+      }
+      if (it.type === 'quiz') {
+        if (items.length > 0) break; // quiz starts the next day, never mid-day
+        items.push(it); idx++;
+        continue;
       }
       items.push(it); idx++;
     }
@@ -602,15 +720,19 @@ function buildSchedule() {
 
 const schedule = buildSchedule();
 const scheduledDays = schedule.filter(d => d.items.length > 0);
-const targetDate = scheduledDays.length ? scheduledDays[scheduledDays.length - 1].date : SEM_END;
+// First and last scheduled day of each course.
+const daysOf   = c => scheduledDays.filter(d => d.items.some(i => i.course === c));
+const spanOf   = c => { const ds = daysOf(c);
+                        return ds.length ? { from: ds[0].date, to: ds[ds.length - 1].date } : null; };
+const spanA = spanOf('A');
+const spanB = spanOf('B');
 
-// The semester splits in two: Course A runs from the start to targetDate,
-// Course B gets everything from the day after targetDate to Jan 13.
-const handoffDate = new Date(targetDate); handoffDate.setDate(handoffDate.getDate() + 1);
-const dayCount = (a, b) => Math.round((b - a) / 86400000) + 1;
+// Course A's finish line, kept under its old name — the rest of the page
+// still calls it that.
+const targetDate = spanA ? spanA.to : SEM_END;
+const courseBEnd = spanB ? spanB.to : SEM_END;
 
-// Weekdays actually available in each half, breaks and Sundays removed —
-// the honest measure of whether the two halves are balanced.
+// Weekdays actually available in a range, breaks and Sundays removed.
 function workdaysBetween(from, to) {
   let n = 0;
   const d = new Date(from); d.setHours(0,0,0,0);
@@ -621,8 +743,13 @@ function workdaysBetween(from, to) {
   }
   return n;
 }
-const aWorkdays = workdaysBetween(SEM_START, targetDate);
-const bWorkdays = workdaysBetween(handoffDate, SEM_END);
+const aWorkdays = spanA ? workdaysBetween(spanA.from, spanA.to) : 0;
+const bWorkdays = spanB ? workdaysBetween(spanB.from, spanB.to) : 0;
+// Days still on the table for Course B between today and the semester end.
+function bDaysRemaining() {
+  const t = today0();
+  return workdaysBetween(t > COURSE_B_START ? t : COURSE_B_START, SEM_END);
+}
 
 // Item key → the day it is scheduled on.
 const dayOfKey = {};
@@ -649,31 +776,50 @@ function toggle(key) {
   });
   document.querySelectorAll(`[data-txt="${key}"]`).forEach(el => el.classList.toggle('struck', !!next[key]));
   updateStats();
+  paintSplit();
   updateWeekHeaders();
   updateUnitHeaders();
   updateDayHeaders();
 }
 
 // ═══ STATS ══════════════════════════════════════════════════════════
-function expectedByToday() {
+// Items of a course that were scheduled on or before today.
+function expectedByToday(course) {
   const t = today0();
   let n = 0;
-  schedule.forEach(day => { const d = new Date(day.date); d.setHours(0,0,0,0); if (d <= t) n += day.items.length; });
+  schedule.forEach(day => {
+    const d = new Date(day.date); d.setHours(0,0,0,0);
+    if (d <= t) n += day.items.filter(i => !course || i.course === course).length;
+  });
   return n;
 }
 
-function updateStats() {
-  const done = flat.filter(f => isDone(f.key)).length;
-  const total = flat.length;
-  const pct = total ? Math.round((done / total) * 100) : 0;
+// Course B once today is past its start; Course A before that.
+function activeCourse() { return today0() >= COURSE_B_START ? 'B' : 'A'; }
 
+function updateStats() {
+  const course = activeCourse();
+  const other  = course === 'B' ? 'A' : 'B';
+  const mine   = itemsOf(course);
+  const done   = mine.filter(f => isDone(f.key)).length;
+  const total  = mine.length;
+  const pct    = total ? Math.round((done / total) * 100) : 0;
+
+  document.getElementById('s-title').textContent = `Course ${course}`;
   document.getElementById('s-count').textContent = `${done} / ${total}`;
   document.getElementById('s-pct').textContent = pct + '%';
   document.getElementById('s-bar').style.width = pct + '%';
 
-  const expected = Math.min(expectedByToday(), total);
-  const pacePct = total ? (expected / total) * 100 : 0;
-  document.getElementById('s-pace').style.left = pacePct + '%';
+  // The finished course stays visible as a chip rather than vanishing.
+  const otherItems = itemsOf(other);
+  const otherDone  = otherItems.filter(f => isDone(f.key)).length;
+  const chip = document.getElementById('s-other');
+  const allDone = otherDone === otherItems.length;
+  chip.className = 'other-chip' + (allDone ? ' complete' : '');
+  chip.textContent = `${other} ${allDone ? '✓' : ''} ${otherDone}/${otherItems.length}`;
+
+  const expected = Math.min(expectedByToday(course), total);
+  document.getElementById('s-pace').style.left = (total ? (expected / total) * 100 : 0) + '%';
 
   const diff = done - expected;
   const note = document.getElementById('s-note');
@@ -684,12 +830,13 @@ function updateStats() {
   const t = today0();
   const todayDay = schedule.find(d => { const x = new Date(d.date); x.setHours(0,0,0,0); return x.getTime() === t.getTime(); });
   const dueToday = todayDay ? todayDay.items.filter(i => !isDone(i.key)).length : 0;
-  const daysLeft = Math.max(0, Math.ceil((targetDate - t) / 86400000));
+  const endDate  = course === 'B' ? courseBEnd : targetDate;
+  const daysLeft = Math.max(0, Math.ceil((endDate - t) / 86400000));
 
-  document.getElementById('k-done').textContent = done;
-  document.getElementById('k-left').textContent = total - done;
+  document.getElementById('k-done').textContent  = done;
+  document.getElementById('k-left').textContent  = total - done;
   document.getElementById('k-today').textContent = dueToday;
-  document.getElementById('k-days').textContent = daysLeft;
+  document.getElementById('k-days').textContent  = daysLeft;
 }
 
 function tagHtml(type) {
@@ -724,15 +871,22 @@ function buildWeeks() {
     if (!cur || day.date.getDay() === 1) { cur = { days: [] }; weeks.push(cur); }
     cur.days.push(day);
   });
+  const seen = {};
   return weeks
     .filter(w => w.days.some(d => d.items.length))
-    .map((w, i) => ({
-      ...w,
-      label: `WEEK ${i + 1}`,
-      start: w.days[0].date,
-      end: w.days[w.days.length - 1].date,
-      items: w.days.flatMap(d => d.items),
-    }));
+    .map(w => {
+      const items = w.days.flatMap(d => d.items);
+      // A week belongs to whichever course its work is in; numbering
+      // restarts at 1 for Course B rather than running straight on.
+      const course = items[0].course;
+      seen[course] = (seen[course] || 0) + 1;
+      return {
+        ...w, items, course,
+        label: `WEEK ${seen[course]}`,
+        start: w.days[0].date,
+        end: w.days[w.days.length - 1].date,
+      };
+    });
 }
 
 const weeks = buildWeeks();
@@ -756,7 +910,21 @@ function renderWeekView() {
   const cur = currentWeekIndex();
   const t = today0();
 
+  let lastCourse = '';
+
   weeks.forEach((week, wi) => {
+    if (week.course !== lastCourse) {
+      lastCourse = week.course;
+      const span = week.course === 'A' ? spanA : spanB;
+      const items = itemsOf(week.course);
+      const cDone = items.filter(f => isDone(f.key)).length;
+      const rule = document.createElement('div');
+      rule.className = 'course-rule' + (week.course === activeCourse() ? ' live' : '');
+      rule.innerHTML = `<span class="course-rule-name">Course ${week.course}</span>
+        <span class="course-rule-meta">${fmt(span.from)} – ${fmt(span.to)} · ${cDone}/${items.length} done</span>`;
+      host.appendChild(rule);
+    }
+
     const card = document.createElement('div');
     card.className = 'week-card';
     card.id = `wc-${wi}`;
@@ -861,7 +1029,14 @@ function updateWeekHeaders() {
 }
 
 // ═══ UNIT VIEW ══════════════════════════════════════════════════════
+// First unfinished unit within the course you are actually in, so a
+// stray unchecked item back in Course A doesn't claim to be current.
 function currentUnitIndex() {
+  const course = activeCourse();
+  for (let i = 0; i < units.length; i++) {
+    if (units[i].course !== course) continue;
+    if (units[i].items.some((_, ii) => !isDone(`${i}-${ii}`))) return i;
+  }
   for (let i = 0; i < units.length; i++) {
     if (units[i].items.some((_, ii) => !isDone(`${i}-${ii}`))) return i;
   }
@@ -873,10 +1048,24 @@ function renderUnitView() {
   host.innerHTML = '';
   const cur = currentUnitIndex();
 
+  let lastCourse = '';
+
   units.forEach((u, ui) => {
     const keys = u.items.map((_, ii) => `${ui}-${ii}`);
     const first = dayOfKey[keys[0]], last = dayOfKey[keys[keys.length - 1]];
     const range = first && last ? `${fmt(first)} – ${fmt(last)}` : '';
+
+    if (u.course !== lastCourse) {
+      lastCourse = u.course;
+      const span = u.course === 'A' ? spanA : spanB;
+      const items = itemsOf(u.course);
+      const cDone = items.filter(f => isDone(f.key)).length;
+      const rule = document.createElement('div');
+      rule.className = 'course-rule' + (u.course === activeCourse() ? ' live' : '');
+      rule.innerHTML = `<span class="course-rule-name">Course ${u.course}</span>
+        <span class="course-rule-meta">${fmt(span.from)} – ${fmt(span.to)} · ${cDone}/${items.length} done</span>`;
+      host.appendChild(rule);
+    }
 
     const block = document.createElement('div');
     block.className = 'unit-block';
@@ -1009,10 +1198,11 @@ function renderDayView() {
 
   const after = document.createElement('div');
   after.className = 'panel';
-  after.innerHTML = `<div class="glyph">📘</div><h2>Course B window</h2>
-    <p><b>${fmt(handoffDate)} → ${fmt(SEM_END)}</b> is open — ${bWorkdays} school days
-       with ${BREAKS.map(b => b.name.replace(' break','')).join(' and ')} break already taken out.<br>
-       Send the Course B syllabus and it slots in right here.</p>`;
+  const slack = bDaysRemaining() - workdaysBetween(today0() > COURSE_B_START ? today0() : COURSE_B_START, courseBEnd);
+  after.innerHTML = `<div class="glyph">🎓</div><h2>End of the semester</h2>
+    <p>Course B lands on <b>${fmt(courseBEnd)}</b>, with <b>${slack}</b> school
+       ${slack === 1 ? 'day' : 'days'} of slack before <b>${fmt(SEM_END)}</b>.<br>
+       ${BREAKS.map(b => b.name).join(' and ')} are already taken out of the schedule.</p>`;
   host.appendChild(after);
 
   updateDayHeaders();
@@ -1070,7 +1260,7 @@ function updateDayHeaders() {
 }
 
 // ═══ WIRING ═════════════════════════════════════════════════════════
-function refreshAll() { renderWeekView(); renderUnitView(); renderDayView(); updateStats(); }
+function refreshAll() { renderWeekView(); renderUnitView(); renderDayView(); updateStats(); paintSplit(); }
 
 const VIEWS = ['week', 'unit', 'day'];
 function switchView(v) {
@@ -1086,14 +1276,25 @@ document.getElementById('btn-reset').addEventListener('click', () => {
   if (confirm('Reset all progress? This clears it on every device.')) { saveState({}); refreshAll(); }
 });
 
-document.getElementById('h-target').textContent = fmt(targetDate);
+document.getElementById('h-target').textContent = fmt(courseBEnd);
 document.getElementById('f-target').textContent = fmt(targetDate);
+document.getElementById('f-brange').textContent = `${fmt(spanB.from)} – ${fmt(spanB.to)}`;
+document.getElementById('f-bcount').textContent = itemsOf('B').length;
 
-const fmtY = d => `${MON[d.getMonth()]} ${d.getDate()}`;
-document.getElementById('sp-a').textContent  = `${fmtY(SEM_START)} – ${fmtY(targetDate)}`;
-document.getElementById('sp-ad').textContent = `${aWorkdays} school days · ${flat.length} items`;
-document.getElementById('sp-b').textContent  = `${fmtY(handoffDate)} – ${fmtY(SEM_END)}`;
-document.getElementById('sp-bd').textContent = `${bWorkdays} school days · awaiting syllabus`;
+function paintSplit() {
+  const aDone = itemsOf('A').filter(f => isDone(f.key)).length;
+  const bDone = itemsOf('B').filter(f => isDone(f.key)).length;
+  const active = activeCourse();
+
+  document.getElementById('sp-a').textContent  = `${fmt(spanA.from)} – ${fmt(spanA.to)}`;
+  document.getElementById('sp-ad').textContent = `${aDone}/${itemsOf('A').length} done · ${aWorkdays} school days`;
+  document.getElementById('sp-b').textContent  = `${fmt(spanB.from)} – ${fmt(spanB.to)}`;
+  document.getElementById('sp-bd').textContent = `${bDone}/${itemsOf('B').length} done · ${bWorkdays} school days`;
+
+  // The half you are actually in gets the solid border.
+  document.querySelector('.split-half.a').classList.toggle('live', active === 'A');
+  document.querySelector('.split-half.b').classList.toggle('live', active === 'B');
+}
 
 refreshAll();
 
