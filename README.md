@@ -5,10 +5,16 @@ instead of two, by running Course A at double the normal pace.
 
 - **Semester:** Sep 8, 2026 → Jan 13, 2027
 - **Course A:** Sep 8 → Nov 2 — 61 syllabus items
-- **Course B:** Nov 30 → Jan 11 — 33 syllabus items, 2 school days of slack before Jan 13
-- **Pace:** 2 items per weekday (1 on Friday, Sunday off). Tests always get a day to
-  themselves. In Course A quizzes did too; in Course B a quiz opens the day and one
-  lesson may follow it, which is what lets all 33 items fit before Jan 13.
+- **Course B:** Nov 30 → Jan 13 — 33 syllabus items
+- **Pace:** Course A ran 2 items per weekday (1 on Friday, Sunday off), with quizzes and
+  tests on their own day. On Dec 3 all of Course B that was still open was redistributed
+  to **one task per day**. There are only 24 school days from Dec 3 to Jan 13 for 30
+  tasks, so 6 buffer days are borrowed from winter break (Dec 21–23 and Dec 28–30).
+  Christmas Eve/Day, New Year's Eve/Day and every Sunday stay off.
+
+The redistribution is set by `REFLOW` and `HOLIDAYS` in `index.html`. Buffer days are
+borrowed in order: break weekdays, then break Saturdays, then Sundays, and only as many
+as needed.
 
 Progress keys are `<unitIndex>-<itemIndex>`. Course A is units 0–6 and Course B is
 units 7–12; Course A's positions must not move or saved checks will point at the

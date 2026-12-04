@@ -316,6 +316,7 @@
   .day-title { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .day-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 3px; }
   .today-flag { color: var(--accent); font-weight: 700; }
+  .buffer-flag { color: var(--amber); font-weight: 700; }
   .day-body { display: none; padding: 0 14px 12px; }
   .day-body.open { display: block; }
   .rest-note { font-size: 12.5px; color: var(--muted); font-style: italic; padding: 6px 0; }
@@ -704,11 +705,54 @@ units.forEach((u, ui) => u.items.forEach((it, ii) => {
 
 const itemsOf = c => flat.filter(f => f.course === c);
 
+// ─── Dec 3 redistribution ────────────────────────────────────────────
+// Everything from REFLOW.fromKey onward (all of Course B that was still
+// open on Dec 3) is re-dealt one task per day starting REFLOW.from. Items
+// before it keep the dates they were done on.
+const REFLOW = { fromKey: '7-3', from: new Date(2026, 11, 3) }; // Dec 3 2026
+
+// Never borrowed as buffer days, even inside a break.
+const HOLIDAYS = [
+  new Date(2026, 11, 24), new Date(2026, 11, 25),  // Christmas Eve / Day
+  new Date(2026, 11, 31), new Date(2027, 0, 1),     // New Year's Eve / Day
+];
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear()
+  && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const isHoliday = d => HOLIDAYS.some(h => sameDay(h, d));
+
+// The days the redistributed tasks land on. Every Mon–Sat school day is
+// used; if that is not enough for one task each, buffer days are borrowed
+// in this order: break weekdays, then break Saturdays, then Sundays.
+// Holidays and Sundays inside a break are never borrowed.
+function reflowSlots(n) {
+  const regular = [], breakWeekdays = [], breakSats = [], sundays = [];
+  const d = new Date(REFLOW.from);
+  while (d <= SEM_END) {
+    const dow = d.getDay(), date = new Date(d);
+    if (isHoliday(d)) { /* never */ }
+    else if (breakOn(d)) {
+      if (dow >= 1 && dow <= 5) breakWeekdays.push(date);
+      else if (dow === 6) breakSats.push(date);
+    }
+    else if (dow === 0) sundays.push(date);
+    else regular.push(date);
+    d.setDate(d.getDate() + 1);
+  }
+  const borrowed = [...breakWeekdays, ...breakSats, ...sundays]
+    .slice(0, Math.max(0, n - regular.length));
+  return {
+    slots: [...regular, ...borrowed].sort((a, b) => a - b),
+    borrowed: new Set(borrowed.map(b => b.getTime())),
+  };
+}
+
 function buildSchedule() {
   const days = [];
   let idx = 0;
+  const found = flat.findIndex(f => f.key === REFLOW.fromKey);
+  const reflowIdx = found === -1 ? flat.length : found;
   const d = new Date(SEM_START);
-  while (d <= SEM_END && idx < flat.length) {
+  while (d <= SEM_END && idx < reflowIdx) {
     // The gap between the end of Course A and the start of Course B is
     // dropped entirely rather than shown as weeks of empty buffer days.
     if (flat[idx].course === 'B' && d < COURSE_B_START) { d.setDate(d.getDate() + 1); continue; }
@@ -716,7 +760,7 @@ function buildSchedule() {
     const brk = breakOn(d);
     const cap = brk ? 0 : capacityFor(dow);
     const items = [];
-    while (items.length < cap && idx < flat.length) {
+    while (items.length < cap && idx < reflowIdx) {
       const it = flat[idx];
       // Tests always get a day to themselves. In Course A so did quizzes;
       // Course B has 27 school days for 33 items, so there a quiz opens the
@@ -736,7 +780,36 @@ function buildSchedule() {
     days.push({ date: new Date(d), items, isRest: dow === 0, isFriday: dow === 5, brk });
     d.setDate(d.getDate() + 1);
   }
+
+  // Redistributed phase: one task per slot. Only if even the buffer days
+  // run out does a day take more than one.
+  const rest = flat.slice(reflowIdx);
+  if (!rest.length) return days;
+  const { slots, borrowed } = reflowSlots(rest.length);
+  const per = Math.ceil(rest.length / slots.length);
+  const byTime = new Map();
+  slots.forEach((date, i) => byTime.set(date.getTime(), rest.slice(i * per, (i + 1) * per)));
+
+  const last = slots[slots.length - 1];
+  for (const day = new Date(REFLOW.from); day <= last; day.setDate(day.getDate() + 1)) {
+    const items = byTime.get(day.getTime()) || [];
+    const dow = day.getDay();
+    days.push({
+      date: new Date(day), items,
+      isRest: dow === 0 && !items.length,
+      isFriday: dow === 5,
+      brk: breakOn(day),
+      buffer: borrowed.has(day.getTime()),
+    });
+  }
   return days;
+}
+
+// A buffer day borrowed for work gets a line saying where it came from.
+function bufferNote(day) {
+  if (!day.buffer) return '';
+  const from = day.brk ? day.brk.name.toLowerCase() : 'a Sunday';
+  return `<div class="tip"><b>BUFFER DAY</b><br>Borrowed from ${from} so every day stays at one task.</div>`;
 }
 
 const schedule = buildSchedule();
@@ -765,7 +838,10 @@ function workdaysBetween(from, to) {
   return n;
 }
 const aWorkdays = spanA ? workdaysBetween(spanA.from, spanA.to) : 0;
-const bWorkdays = spanB ? workdaysBetween(spanB.from, spanB.to) : 0;
+// Course B is counted in days that actually carry work, since some of
+// them are buffer days borrowed from the break.
+const bWorkdays = daysOf('B').length;
+const bufferDays = schedule.filter(d => d.buffer && d.items.length);
 // Days still on the table for Course B between today and the semester end.
 function bDaysRemaining() {
   const t = today0();
@@ -1022,7 +1098,7 @@ function renderWeekView() {
             <div class="dnum">${day.date.getDate()}</div>
           </div>
           <div class="dayblock-meta">
-            <div class="dayblock-date">${fmt(day.date)}${isToday ? ' · <span class="today-flag">TODAY</span>' : ''}</div>
+            <div class="dayblock-date">${fmt(day.date)}${isToday ? ' · <span class="today-flag">TODAY</span>' : ''}${day.buffer ? ' · <span class="buffer-flag">BUFFER</span>' : ''}</div>
             <div class="dayblock-count" data-daycount="${day.date.getTime()}"></div>
           </div>
           ${crumb ? `<div class="unit-crumb">${crumb}</div>` : ''}
@@ -1032,8 +1108,9 @@ function renderWeekView() {
         block.insertAdjacentHTML('beforeend',
           '<div class="rest-note">Rest day — or clean up anything you left behind.</div>');
       } else if (!day.items.length) {
-        block.insertAdjacentHTML('beforeend',
-          '<div class="rest-note">Buffer day — catch up or re-do what you got wrong.</div>');
+        block.insertAdjacentHTML('beforeend', day.brk
+          ? `<div class="rest-note">${day.brk.name} — nothing scheduled.</div>`
+          : '<div class="rest-note">Buffer day — catch up or re-do what you got wrong.</div>');
       } else {
         const ul = document.createElement('ul');
         ul.className = 'item-list';
@@ -1041,8 +1118,9 @@ function renderWeekView() {
         block.appendChild(ul);
         if (day.isFriday) {
           block.insertAdjacentHTML('beforeend',
-            `<div class="tip"><b>FRIDAY</b><br>Lighter load — Jumu'ah first, then the lesson.</div>`);
+            `<div class="tip"><b>FRIDAY</b><br>Jumu'ah first, then the work.</div>`);
         }
+        block.insertAdjacentHTML('beforeend', bufferNote(day));
       }
       body.appendChild(block);
     });
@@ -1076,7 +1154,7 @@ function updateWeekHeaders() {
     week.days.forEach(day => {
       const el = document.querySelector(`#wbody-${wi} [data-daycount="${day.date.getTime()}"]`);
       if (!el) return;
-      if (!day.items.length) { el.textContent = day.isRest ? 'rest' : 'buffer'; return; }
+      if (!day.items.length) { el.textContent = day.isRest ? 'rest' : (day.brk ? 'break' : 'buffer'); return; }
       const dDone = day.items.filter(i => isDone(i.key)).length;
       el.textContent = `${dDone}/${day.items.length} done`;
       el.classList.toggle('all-done', dDone === day.items.length);
@@ -1220,7 +1298,7 @@ function renderDayView() {
         host.appendChild(h);
       }
     }
-    if (day.isRest && !isToday) return; // don't pad the list with every Sunday
+    if (!day.items.length && !isToday) return; // no cards for empty Sundays or break days
 
     const card = document.createElement('div');
     card.id = `dc-${di}`;
@@ -1234,7 +1312,9 @@ function renderDayView() {
     if (day.isRest) {
       body.innerHTML = '<div class="rest-note">Sunday — rest, or clean up anything you left behind this week.</div>';
     } else if (!day.items.length) {
-      body.innerHTML = '<div class="rest-note">Buffer day — catch up or re-do the problems you got wrong.</div>';
+      body.innerHTML = day.brk
+        ? `<div class="rest-note">${day.brk.name} — nothing scheduled.</div>`
+        : '<div class="rest-note">Buffer day — catch up or re-do the problems you got wrong.</div>';
     } else {
       const lbl = document.createElement('div');
       lbl.className = 'section-label';
@@ -1247,9 +1327,10 @@ function renderDayView() {
       if (day.isFriday) {
         const f = document.createElement('div');
         f.className = 'tip';
-        f.innerHTML = `<b>FRIDAY</b><br>Lighter load — Jumu'ah first, then the lesson.`;
+        f.innerHTML = `<b>FRIDAY</b><br>Jumu'ah first, then the work.`;
         body.appendChild(f);
       }
+      body.insertAdjacentHTML('beforeend', bufferNote(day));
     }
 
     card.appendChild(body);
@@ -1258,11 +1339,13 @@ function renderDayView() {
 
   const after = document.createElement('div');
   after.className = 'panel';
-  const slack = bDaysRemaining() - workdaysBetween(today0() > COURSE_B_START ? today0() : COURSE_B_START, courseBEnd);
+  const bufferText = bufferDays.length
+    ? `${bufferDays.length} buffer ${bufferDays.length === 1 ? 'day' : 'days'} borrowed
+       (${bufferDays.map(d => fmt(d.date)).join(', ')}) to keep it at one task a day.`
+    : 'No buffer days needed.';
   after.innerHTML = `<div class="glyph">🎓</div><h2>End of the semester</h2>
-    <p>Course B lands on <b>${fmt(courseBEnd)}</b>, with <b>${slack}</b> school
-       ${slack === 1 ? 'day' : 'days'} of slack before <b>${fmt(SEM_END)}</b>.<br>
-       ${BREAKS.map(b => b.name).join(' and ')} are already taken out of the schedule.</p>`;
+    <p>Course B lands on <b>${fmt(courseBEnd)}</b>; the semester ends <b>${fmt(SEM_END)}</b>.<br>
+       ${bufferText}</p>`;
   host.appendChild(after);
 
   updateDayHeaders();
@@ -1274,7 +1357,7 @@ function dayHead(day, di, isToday, isPast) {
   const d = day.date;
   const main = day.items.length
     ? day.items[0].name
-    : (day.isRest ? 'Rest day' : 'Buffer day');
+    : (day.isRest ? 'Rest day' : (day.brk ? day.brk.name : 'Buffer day'));
   const extra = day.items.length > 1 ? ` + ${day.items.length - 1} more` : '';
   head.innerHTML = `
     <div class="datechip ${isToday ? 'is-today' : ''}">
@@ -1311,7 +1394,9 @@ function updateDayHeaders() {
     const sub = document.getElementById(`ds-${di}`);
     const status = day.isRest ? 'rest'
       : (day.items.length ? `${done}/${day.items.length} done` : 'buffer');
-    sub.innerHTML = `${fmt(day.date)} · ${status}` + (isToday ? ' · <span class="today-flag">TODAY</span>' : '');
+    sub.innerHTML = `${fmt(day.date)} · ${status}`
+      + (day.buffer ? ' · <span class="buffer-flag">BUFFER</span>' : '')
+      + (isToday ? ' · <span class="today-flag">TODAY</span>' : '');
 
     const ring = document.getElementById(`dr-${di}`);
     ring.className = 'ring' + (complete ? ' done' : (isToday ? ' current' : ''));
@@ -1349,7 +1434,7 @@ function paintSplit() {
   document.getElementById('sp-a').textContent  = `${fmt(spanA.from)} – ${fmt(spanA.to)}`;
   document.getElementById('sp-ad').textContent = `${aDone}/${itemsOf('A').length} done · ${aWorkdays} school days`;
   document.getElementById('sp-b').textContent  = `${fmt(spanB.from)} – ${fmt(spanB.to)}`;
-  document.getElementById('sp-bd').textContent = `${bDone}/${itemsOf('B').length} done · ${bWorkdays} school days`;
+  document.getElementById('sp-bd').textContent = `${bDone}/${itemsOf('B').length} done · ${bWorkdays} work days`;
 
   // The half you are actually in gets the solid border.
   document.querySelector('.split-half.a').classList.toggle('live', active === 'A');
