@@ -705,11 +705,15 @@ units.forEach((u, ui) => u.items.forEach((it, ii) => {
 
 const itemsOf = c => flat.filter(f => f.course === c);
 
-// ─── Dec 3 redistribution ────────────────────────────────────────────
-// Everything from REFLOW.fromKey onward (all of Course B that was still
-// open on Dec 3) is re-dealt one task per day starting REFLOW.from. Items
-// before it keep the dates they were done on.
-const REFLOW = { fromKey: '7-3', from: new Date(2026, 11, 3) }; // Dec 3 2026
+// ─── Redistributions ─────────────────────────────────────────────────
+// Each entry re-deals everything from its fromKey onward, starting on its
+// date. Items before a redistribution keep the dates they were done on.
+//   Dec 3:  open Course B work, one task per school day.
+//   Dec 23: the 21 tasks still open; buffer days borrowed as needed.
+const REFLOWS = [
+  { fromKey: '7-3', from: new Date(2026, 11, 3)  },  // Dec 3 2026
+  { fromKey: '9-0', from: new Date(2026, 11, 23) },  // Dec 23 2026
+];
 
 // Never borrowed as buffer days, even inside a break.
 const HOLIDAYS = [
@@ -720,25 +724,26 @@ const sameDay = (a, b) => a.getFullYear() === b.getFullYear()
   && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const isHoliday = d => HOLIDAYS.some(h => sameDay(h, d));
 
-// The days the redistributed tasks land on. Every Mon–Sat school day is
-// used; if that is not enough for one task each, buffer days are borrowed
-// in this order: break weekdays, then break Saturdays, then Sundays.
-// Holidays and Sundays inside a break are never borrowed.
-function reflowSlots(n) {
-  const regular = [], breakWeekdays = [], breakSats = [], sundays = [];
-  const d = new Date(REFLOW.from);
+// Days available from `from` to the semester end. Every Mon–Sat school
+// day is used first; buffer days are borrowed only when needed, in this
+// order: break weekdays, break Saturdays, Sundays, then break Sundays.
+// Holidays are never borrowed.
+function reflowSlots(from, n) {
+  const regular = [], breakWeekdays = [], breakSats = [], sundays = [], breakSundays = [];
+  const d = new Date(from);
   while (d <= SEM_END) {
     const dow = d.getDay(), date = new Date(d);
     if (isHoliday(d)) { /* never */ }
     else if (breakOn(d)) {
       if (dow >= 1 && dow <= 5) breakWeekdays.push(date);
       else if (dow === 6) breakSats.push(date);
+      else breakSundays.push(date);
     }
     else if (dow === 0) sundays.push(date);
     else regular.push(date);
     d.setDate(d.getDate() + 1);
   }
-  const borrowed = [...breakWeekdays, ...breakSats, ...sundays]
+  const borrowed = [...breakWeekdays, ...breakSats, ...sundays, ...breakSundays]
     .slice(0, Math.max(0, n - regular.length));
   return {
     slots: [...regular, ...borrowed].sort((a, b) => a - b),
@@ -746,13 +751,36 @@ function reflowSlots(n) {
   };
 }
 
+// Groups tasks into at most nSlots days. One task per day when it fits;
+// otherwise a quiz takes the lesson after it (earliest pairs first, so the
+// doubled days land on break), then back-to-back lessons pair up. Tests
+// are never doubled. Only if all that still overflows does it split evenly.
+function packTasks(items, nSlots) {
+  let groups = items.map(it => [it]);
+  const solo = (g, type) => g.length === 1 && g[0].type === type;
+  for (let i = 0; i < groups.length - 1 && groups.length > nSlots; i++) {
+    if (solo(groups[i], 'quiz') && solo(groups[i + 1], 'lesson')) groups.splice(i, 2, [...groups[i], ...groups[i + 1]]);
+  }
+  for (let i = 0; i < groups.length - 1 && groups.length > nSlots; i++) {
+    if (solo(groups[i], 'lesson') && solo(groups[i + 1], 'lesson')) groups.splice(i, 2, [...groups[i], ...groups[i + 1]]);
+  }
+  if (groups.length > nSlots) {
+    const per = Math.ceil(items.length / nSlots);
+    groups = [];
+    for (let i = 0; i < items.length; i += per) groups.push(items.slice(i, i + per));
+  }
+  return groups;
+}
+
 function buildSchedule() {
   const days = [];
   let idx = 0;
-  const found = flat.findIndex(f => f.key === REFLOW.fromKey);
-  const reflowIdx = found === -1 ? flat.length : found;
+  const phases = REFLOWS
+    .map(r => ({ ...r, idx: flat.findIndex(f => f.key === r.fromKey) }))
+    .filter(r => r.idx !== -1);
+  const firstReflow = phases.length ? phases[0].idx : flat.length;
   const d = new Date(SEM_START);
-  while (d <= SEM_END && idx < reflowIdx) {
+  while (d <= SEM_END && idx < firstReflow) {
     // The gap between the end of Course A and the start of Course B is
     // dropped entirely rather than shown as weeks of empty buffer days.
     if (flat[idx].course === 'B' && d < COURSE_B_START) { d.setDate(d.getDate() + 1); continue; }
@@ -760,7 +788,7 @@ function buildSchedule() {
     const brk = breakOn(d);
     const cap = brk ? 0 : capacityFor(dow);
     const items = [];
-    while (items.length < cap && idx < reflowIdx) {
+    while (items.length < cap && idx < firstReflow) {
       const it = flat[idx];
       // Tests always get a day to themselves. In Course A so did quizzes;
       // Course B has 27 school days for 33 items, so there a quiz opens the
@@ -781,27 +809,32 @@ function buildSchedule() {
     d.setDate(d.getDate() + 1);
   }
 
-  // Redistributed phase: one task per slot. Only if even the buffer days
-  // run out does a day take more than one.
-  const rest = flat.slice(reflowIdx);
-  if (!rest.length) return days;
-  const { slots, borrowed } = reflowSlots(rest.length);
-  const per = Math.ceil(rest.length / slots.length);
-  const byTime = new Map();
-  slots.forEach((date, i) => byTime.set(date.getTime(), rest.slice(i * per, (i + 1) * per)));
+  // Each redistribution covers the items up to the next one. Its tasks go
+  // one per slot, packed only when even the buffer days run out; its days
+  // stop the day before the next redistribution begins.
+  phases.forEach((ph, pi) => {
+    const next = phases[pi + 1];
+    const tasks = flat.slice(ph.idx, next ? next.idx : flat.length);
+    if (!tasks.length) return;
+    const { slots: allSlots, borrowed } = reflowSlots(ph.from, tasks.length);
+    const stop = next ? next.from : null;
+    const slots = stop ? allSlots.filter(s => s < stop) : allSlots;
+    const groups = packTasks(tasks, slots.length);
+    const byTime = new Map(groups.map((g, i) => [slots[i].getTime(), g]));
 
-  const last = slots[slots.length - 1];
-  for (const day = new Date(REFLOW.from); day <= last; day.setDate(day.getDate() + 1)) {
-    const items = byTime.get(day.getTime()) || [];
-    const dow = day.getDay();
-    days.push({
-      date: new Date(day), items,
-      isRest: dow === 0 && !items.length,
-      isFriday: dow === 5,
-      brk: breakOn(day),
-      buffer: borrowed.has(day.getTime()),
-    });
-  }
+    const last = slots[groups.length - 1];
+    for (const day = new Date(ph.from); day <= last; day.setDate(day.getDate() + 1)) {
+      const items = byTime.get(day.getTime()) || [];
+      const dow = day.getDay();
+      days.push({
+        date: new Date(day), items,
+        isRest: dow === 0 && !items.length,
+        isFriday: dow === 5,
+        brk: breakOn(day),
+        buffer: borrowed.has(day.getTime()) && items.length > 0,
+      });
+    }
+  });
   return days;
 }
 
@@ -809,7 +842,7 @@ function buildSchedule() {
 function bufferNote(day) {
   if (!day.buffer) return '';
   const from = day.brk ? day.brk.name.toLowerCase() : 'a Sunday';
-  return `<div class="tip"><b>BUFFER DAY</b><br>Borrowed from ${from} so every day stays at one task.</div>`;
+  return `<div class="tip"><b>BUFFER DAY</b><br>Borrowed from ${from} to fit the remaining work before Jan 13.</div>`;
 }
 
 const schedule = buildSchedule();
@@ -1339,10 +1372,17 @@ function renderDayView() {
 
   const after = document.createElement('div');
   after.className = 'panel';
-  const bufferText = bufferDays.length
-    ? `${bufferDays.length} buffer ${bufferDays.length === 1 ? 'day' : 'days'} borrowed
-       (${bufferDays.map(d => fmt(d.date)).join(', ')}) to keep it at one task a day.`
-    : 'No buffer days needed.';
+  const upcoming = schedule.filter(d => d.date >= REFLOWS[REFLOWS.length - 1].from);
+  const doubled = upcoming.filter(d => d.items.length > 1);
+  const usedBuffers = bufferDays.filter(d => d.date >= REFLOWS[REFLOWS.length - 1].from);
+  const bufferText = (usedBuffers.length
+    ? `${usedBuffers.length} buffer ${usedBuffers.length === 1 ? 'day' : 'days'} borrowed
+       (${usedBuffers.map(d => fmt(d.date)).join(', ')}).`
+    : 'No buffer days needed.')
+    + (doubled.length
+    ? ` Even so, ${doubled.length} ${doubled.length === 1 ? 'day carries' : 'days carry'} two tasks
+       (${doubled.map(d => fmt(d.date)).join(', ')}).`
+    : ' Every day is one task.');
   after.innerHTML = `<div class="glyph">🎓</div><h2>End of the semester</h2>
     <p>Course B lands on <b>${fmt(courseBEnd)}</b>; the semester ends <b>${fmt(SEM_END)}</b>.<br>
        ${bufferText}</p>`;

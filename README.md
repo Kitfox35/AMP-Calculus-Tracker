@@ -7,14 +7,17 @@ instead of two, by running Course A at double the normal pace.
 - **Course A:** Sep 8 → Nov 2 — 61 syllabus items
 - **Course B:** Nov 30 → Jan 13 — 33 syllabus items
 - **Pace:** Course A ran 2 items per weekday (1 on Friday, Sunday off), with quizzes and
-  tests on their own day. On Dec 3 all of Course B that was still open was redistributed
-  to **one task per day**. There are only 24 school days from Dec 3 to Jan 13 for 30
-  tasks, so 6 buffer days are borrowed from winter break (Dec 21–23 and Dec 28–30).
-  Christmas Eve/Day, New Year's Eve/Day and every Sunday stay off.
+  tests on their own day. Course B has been redistributed twice:
+  - **Dec 3:** open work re-dealt to one task per school day.
+  - **Dec 23:** 21 tasks still open with 9 school days left. Every free day of winter
+    break (except Christmas Eve/Day and New Year's Eve/Day) plus Sunday Jan 10 is
+    borrowed as a buffer day, and 3 break days carry a quiz plus the lesson after it
+    (Dec 26, Jan 2, Jan 3). Tests are never doubled.
 
-The redistribution is set by `REFLOW` and `HOLIDAYS` in `index.html`. Buffer days are
-borrowed in order: break weekdays, then break Saturdays, then Sundays, and only as many
-as needed.
+Redistributions are listed in `REFLOWS` in `index.html`; add an entry with the first
+open item's key and a start date to redistribute again. Buffer days are borrowed only
+as needed, in order: break weekdays, break Saturdays, Sundays, break Sundays. Holidays
+in `HOLIDAYS` are never used.
 
 Progress keys are `<unitIndex>-<itemIndex>`. Course A is units 0–6 and Course B is
 units 7–12; Course A's positions must not move or saved checks will point at the
