@@ -1038,8 +1038,17 @@ function courseRule(course) {
 function buildWeeks() {
   const weeks = [];
   let cur = null;
+  // Monday of a date's calendar week. Grouping by this rather than
+  // "start a week on Monday" keeps weeks apart across gaps where the
+  // schedule has no days at all (e.g. between redistributions).
+  const mondayOf = date => {
+    const m = new Date(date); m.setHours(0,0,0,0);
+    m.setDate(m.getDate() - ((m.getDay() + 6) % 7));
+    return m.getTime();
+  };
   schedule.forEach(day => {
-    if (!cur || day.date.getDay() === 1) { cur = { days: [] }; weeks.push(cur); }
+    const wk = mondayOf(day.date);
+    if (!cur || cur.monday !== wk) { cur = { days: [], monday: wk }; weeks.push(cur); }
     cur.days.push(day);
   });
   const seen = {};
